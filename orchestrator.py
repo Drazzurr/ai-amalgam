@@ -754,7 +754,7 @@ class Orchestrator:
                     self._pause_for_user()
                 return
 
-            done_streak = 0
+            done_streak, held, idle = 0, 0, False   # idle: the streak includes a turn that only waited
             for _round in range(1, self.max_rounds + 1):
                 asked = False
                 for key in self._active():
@@ -785,12 +785,33 @@ class Orchestrator:
                         if outcome == "asked":
                             self._pause_for_user()
                             return
-                        done_streak = 0
+                        if outcome == "held":
+                            # the question was set aside: the asker has nothing else to do right now
+                            held += 1
+                            if held >= 2:
+                                self.hint = "done"
+                                self._note("The models have nothing more to do until you reply, so they've stopped "
+                                           "here. Send a message to keep going.")
+                                return
+                            done_streak += 1; idle = True
+                        else:
+                            done_streak, idle = 0, False
+                        if done_streak >= len(self._active()):
+                            self.hint = "done"
+                            self._note("The models have nothing more to do until you reply, so they've stopped "
+                                       "here. Send a message to keep going.")
+                            return
                         continue
-                    done_streak = done_streak + 1 if result == "DONE" else 0
+                    quiet = result == "NEXT" and getattr(self, "last_quiet", False)   # "(nothing to add)"
+                    if result == "DONE" or quiet:
+                        done_streak += 1; idle = idle or quiet
+                    else:
+                        done_streak, idle = 0, False
                     if not asked and done_streak >= len(self._active()):
                         self.hint = "done"
-                        self._note("Discussion finished: every model agrees the goal is met. "
+                        self._note("The models have nothing more to do until you reply, so they've stopped here. "
+                                   "Send a message to keep going." if idle else
+                                   "Discussion finished: every model agrees the goal is met. "
                                    "Send a message to keep going or start a new chat.")
                         return
                 if asked:
@@ -1003,6 +1024,9 @@ class Orchestrator:
         if art_reqs:
             self._art_lines(art_reqs, runner.name)
         reads = reads + mod_reqs + [r for r in forge_reqs if r[0] == "NEXUS"] + art_reqs
+        # a turn that added nothing: no text, edits, files read, tools or pictures
+        self.last_quiet = (body.strip() in ("", "(nothing to add)") and not edits and not reads and not forge_reqs
+                           and not runs and not (getattr(runner, "last_images", None) or []))
         if signal == "NEED USER":
             question = question or "(asked for your input)"
             # held back until a teammate has checked it (see _ask_user)
@@ -1459,7 +1483,7 @@ class Orchestrator:
         elif result != "rested":
             self._note(f"{q[0]} held off on the question for now.")
         shown = [self._publish(x) for x in extra_qs]
-        return "asked" if any(shown) else "continue"
+        return "asked" if any(shown) else ("held" if result != "rested" else "continue")
 
     def _build_prompt(self, key, extra=""):
         runner = self.runners[key]

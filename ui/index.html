@@ -1040,11 +1040,12 @@ function render(text) {
       const items = [];
       while (i < lines.length) {
         const m = lines[i].match(/^(\s*)([-*+•]|\d{1,3}[.)])\s+(.*)$/);
-        if (m && /\d/.test(m[2]) === ordered && m[1].length < 2) { items.push([m[3]]); i++; continue; }
+        if (m && /\d/.test(m[2]) === ordered && (m[1].length < 2 || !items.length)) { items.push([m[3]]); i++; continue; }
         if (m && m[1].length >= 2 && items.length) { items[items.length - 1].push(lines[i].trim()); i++; continue; }
         if (lines[i].trim() && /^\s{2,}\S/.test(lines[i]) && items.length) { items[items.length - 1].push(lines[i].trim()); i++; continue; }
         break;
       }
+      if (!items.length) { para.push(line); i++; continue; }   // never stall on a line (that froze the window)
       const tag = ordered ? "ol" : "ul";
       html += `<${tag}${ordered && start !== 1 ? ` start="${start}"` : ""}>${items.map(it => {
         const [first, ...rest] = it;
